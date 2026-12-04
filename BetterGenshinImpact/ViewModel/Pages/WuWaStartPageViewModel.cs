@@ -55,6 +55,10 @@ public partial class WuWaStartPageViewModel : ViewModel
         {
             _dispatcher.SetCommonTriggerEnabled(Config.WuWaCommonTriggerEnabled);
         }
+        else if (e.PropertyName == nameof(AllConfig.WuWaTestTriggerEnabled))
+        {
+            _dispatcher.SetTestTriggerEnabled(Config.WuWaTestTriggerEnabled);
+        }
     }
 
     partial void OnSelectedModeChanged(string? value)
@@ -120,7 +124,7 @@ public partial class WuWaStartPageViewModel : ViewModel
 
     private void Start(IntPtr hWnd)
     {
-        _dispatcher.Start(hWnd, GetCaptureMode(), Config.WuWaCommonTriggerEnabled);
+        _dispatcher.Start(hWnd, GetCaptureMode(), Config.WuWaCommonTriggerEnabled, Config.WuWaTestTriggerEnabled);
         IsRunning = true;
         StatusText = "运行中";
     }

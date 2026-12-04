@@ -101,6 +101,24 @@ public partial class AllConfig : ObservableObject
     private bool _wuWaCommonTriggerEnabled = true;
 
     /// <summary>
+    /// 启动鸣潮截图器时挂载测试 trigger:新工作流节点框架的挂载点(当前为空链)。
+    /// </summary>
+    [ObservableProperty]
+    private bool _wuWaTestTriggerEnabled = false;
+
+    /// <summary>
+    /// 星铁(Honkai: Star Rail)窗口捕获的方式
+    /// </summary>
+    [ObservableProperty]
+    private string _hsrCaptureMode = CaptureModes.BitBlt.ToString();
+
+    /// <summary>
+    /// 启动星铁截图器时挂载测试 trigger:新工作流节点框架的挂载点(当前为空链)。
+    /// </summary>
+    [ObservableProperty]
+    private bool _hsrTestTriggerEnabled = false;
+
+    /// <summary>
     ///     详细的错误日志
     /// </summary>
     [ObservableProperty]

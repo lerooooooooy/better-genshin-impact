@@ -1,5 +1,7 @@
 using BetterGenshinImpact.Core.Mask;
 using BetterGenshinImpact.GameTask.Trigger;
+using BetterGenshinImpact.GameTask.Workflow;
+using BetterGenshinImpact.GameTask.WuWa.Workflow;
 using BetterGenshinImpact.Helpers;
 using BetterGenshinImpact.View.Windows;
 using Microsoft.Extensions.Logging;
@@ -59,7 +61,7 @@ public sealed class WuWaTaskTriggerDispatcher : IDisposable
         _overlayRefreshTimer.Elapsed += OnOverlayRefresh;
     }
 
-    public void Start(nint hWnd, CaptureModes mode, bool runCommonTrigger = false)
+    public void Start(nint hWnd, CaptureModes mode, bool runCommonTrigger = false, bool runTestTrigger = false)
     {
         Stop(); // 兜底
 
@@ -90,6 +92,11 @@ public sealed class WuWaTaskTriggerDispatcher : IDisposable
         if (runCommonTrigger)
         {
             triggers.Add(CreateCommonTrigger());
+        }
+
+        if (runTestTrigger)
+        {
+            triggers.Add(CreateTestTrigger());
         }
 
         _triggers = triggers;
@@ -141,6 +148,11 @@ public sealed class WuWaTaskTriggerDispatcher : IDisposable
         return new CommonWuWaTaskTrigger(_overlay);
     }
 
+    private WuWaTestTaskTrigger CreateTestTrigger()
+    {
+        return new WuWaTestTaskTrigger();
+    }
+
     /// <summary>
     /// 热挂载/卸载通用 trigger。
     /// </summary>
@@ -175,6 +187,46 @@ public sealed class WuWaTaskTriggerDispatcher : IDisposable
                 }
 
                 Debug.WriteLine("[WuWa] common trigger 已卸载");
+            }
+
+            _triggers = newList;
+        }
+    }
+
+    /// <summary>
+    /// 热挂载/卸载测试 trigger(新工作流节点框架)。
+    /// </summary>
+    public void SetTestTriggerEnabled(bool enabled)
+    {
+        lock (_locker)
+        {
+            if (_capture == null)
+            {
+                return;
+            }
+
+            var has = _triggers.Exists(t => t is WuWaTestTaskTrigger);
+            if (enabled == has)
+            {
+                return;
+            }
+
+            var newList = new List<IWuWaTaskTrigger>(_triggers);
+            if (enabled)
+            {
+                newList.Add(CreateTestTrigger());
+                Debug.WriteLine("[WuWa] test trigger 已挂载");
+            }
+            else
+            {
+                var trig = newList.Find(t => t is WuWaTestTaskTrigger);
+                if (trig != null)
+                {
+                    newList.Remove(trig);
+                    (trig as IDisposable)?.Dispose();
+                }
+
+                Debug.WriteLine("[WuWa] test trigger 已卸载");
             }
 
             _triggers = newList;
@@ -326,6 +378,10 @@ public sealed class WuWaTaskTriggerDispatcher : IDisposable
             };
             _overlay.AttachTo(hWnd);
             _overlay.Show();
+
+            // 登记给节点用:节点画框直接读 WorkflowNode.CurrentOverlay,不用从 trigger 往下传。
+            WorkflowNode.CurrentOverlay = _overlay;
+
             Logger.LogInformation("鸣潮 overlay 已创建: 可见={Visible} 位置=({Left},{Top}) {W}x{H}",
                 _overlay.IsVisible, _overlay.Left, _overlay.Top, _overlay.Width, _overlay.Height);
         });
@@ -335,6 +391,7 @@ public sealed class WuWaTaskTriggerDispatcher : IDisposable
     {
         var overlay = _overlay;
         _overlay = null;
+        WorkflowNode.CurrentOverlay = null;
         if (overlay == null)
         {
             return;

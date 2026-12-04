@@ -28,6 +28,11 @@ public partial class TriggerOverlayWindow : System.Windows.Window
     private const int WS_EX_LAYERED = 0x00080000;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
 
+    // 永不被激活:蒙层只负责画框,不需要焦点。
+    // owner 是游戏窗口,Win32 里激活被拥有的窗口会连带激活 owner —— 没有这条,
+    // 蒙层一旦被激活就把游戏拽到前台了。
+    private const int WS_EX_NOACTIVATE = 0x08000000;
+
     private readonly List<(DrawingPoint Position, long CreatedMs)> _clickDots = new();
     private const long ClickDotLifetimeMs = 800;
 
@@ -54,7 +59,7 @@ public partial class TriggerOverlayWindow : System.Windows.Window
 
         var hWnd = helper.Handle;
         int exStyle = User32.GetWindowLong(hWnd, User32.WindowLongFlags.GWL_EXSTYLE);
-        var newStyle = exStyle | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW;
+        var newStyle = exStyle | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         User32.SetWindowLong(hWnd, User32.WindowLongFlags.GWL_EXSTYLE, newStyle);
 
         RefreshPosition();
@@ -91,10 +96,39 @@ public partial class TriggerOverlayWindow : System.Windows.Window
             return;
         }
 
+        // 游戏不在前台就不画:overlay 是 Topmost 的,框浮在别的应用上面会很碍眼。
+        // 同时清掉上一帧的残留 —— 游戏切到后台时框不会跟着消失。
+        if (!overlay.IsTargetForeground())
+        {
+            Application.Current?.Dispatcher.BeginInvoke(() => overlay.ClearMatchRectCore());
+            return;
+        }
+
         var capturedCaptureRect = content.CaptureRect;
         var capturedDpiScale = content.DpiScale;
         Application.Current?.Dispatcher.BeginInvoke(() =>
             overlay.SetMatchRect(rect, capturedCaptureRect, capturedDpiScale, label));
+    }
+
+    /// <summary>
+    /// 目标窗口(游戏)是不是当前前台窗口。
+    /// 句柄要归一化到顶层窗口再比 —— 手动选窗拿到的 hwnd 跟真正的前台顶层窗口可能对不上。
+    /// </summary>
+    private bool IsTargetForeground()
+    {
+        if (_targetHwnd == nint.Zero)
+        {
+            return false;
+        }
+
+        var foreground = User32.GetForegroundWindow();
+        if (foreground == nint.Zero)
+        {
+            return false;
+        }
+
+        return User32.GetAncestor(foreground, User32.GetAncestorFlag.GA_ROOT)
+               == User32.GetAncestor(_targetHwnd, User32.GetAncestorFlag.GA_ROOT);
     }
 
     /// <summary>

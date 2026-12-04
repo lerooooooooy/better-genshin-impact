@@ -250,6 +250,33 @@ public class SystemControl
 
     public static nint FindWuWaHandle() => FindHandleByProcessName(WuWaProcessNames);
 
+    private static readonly string[] HsrProcessNames =
+    [
+        "StarRail",
+    ];
+
+    /// <summary>
+    /// 星铁窗口句柄。星铁是 Unity 游戏,优先按窗口类名枚举(UnityWndClass),
+    /// 再退「可见窗口里挑最大的」,最后才退进程名 + MainWindowHandle。
+    /// 启动器(launcher / HoYoPlay)不在名单里 —— 那不是游戏窗口。
+    /// </summary>
+    public static nint FindHsrHandle()
+    {
+        var handle = FindWindowByUnityWndClass(HsrProcessNames);
+        if (handle != 0)
+        {
+            return handle;
+        }
+
+        handle = FindLargestVisibleWindowByProcessName(HsrProcessNames);
+        if (handle != 0)
+        {
+            return handle;
+        }
+
+        return FindHandleByProcessName(HsrProcessNames);
+    }
+
     public static async Task<nint> StartFromLocalAsync(string path)
     {
         if (!File.Exists(path))
@@ -444,6 +471,31 @@ public class SystemControl
     /// 鸣潮窗口是否最小化。
     /// </summary>
     public static bool IsWuWaMinimized(nint hWnd)
+    {
+        return hWnd != IntPtr.Zero && User32.IsIconic(hWnd);
+    }
+
+    /// <summary>
+    /// 星铁窗口所在进程是否在前台。
+    /// 按进程 id 判断而不是句柄严格相等 —— 手动选窗可能选到子窗口,
+    /// 句柄跟真正的顶层前台窗口对不上,严格比较会永远为 false。
+    /// </summary>
+    public static bool IsHsrActiveByProcess(nint hWnd)
+    {
+        var gamePid = GetProcessIdByHandle(hWnd);
+        if (gamePid == 0)
+        {
+            return false;
+        }
+
+        var foregroundPid = GetForegroundProcessId();
+        return foregroundPid != 0 && foregroundPid == gamePid;
+    }
+
+    /// <summary>
+    /// 星铁窗口是否最小化。
+    /// </summary>
+    public static bool IsHsrMinimized(nint hWnd)
     {
         return hWnd != IntPtr.Zero && User32.IsIconic(hWnd);
     }
