@@ -63,38 +63,11 @@ public class SystemControl
     public static nint FindGenshinImpactHandle()
     {
         var processNames = GetGenshinGameProcessNameList();
-
-        // 其他设置：窗口类名优先检测（默认关闭，关闭时走原始进程名+MainWindowHandle 路径）
-        // 开启后：①按窗口类名枚举 → ②按进程枚举最大可见窗口 → ③原版方式（均未命中才回退）
-        if (TaskContext.Instance().Config.OtherConfig.WindowClassDetectPreferred)
-        {
-            // ①优先：按窗口类名 EnumWindows 枚举（不看标题，规避标题变化），同会话优先
-            var handle = FindWindowByUnityWndClass(processNames);
-            if (handle != 0)
-            {
-                Logger.LogInformation("[窗口检测] ①按窗口类名枚举命中，句柄={Handle}", handle);
-                return handle;
-            }
-
-            // ②次选：白名单进程拥有的可见窗口中客户区最大者，同会话优先
-            handle = FindLargestVisibleWindowByProcessName(processNames);
-            if (handle != 0)
-            {
-                Logger.LogInformation("[窗口检测] ②按进程枚举最大可见窗口命中，句柄={Handle}", handle);
-                return handle;
-            }
-
-            // 仍未命中，回退原版逻辑（进程名 + MainWindowHandle）
-            handle = FindHandleByProcessName(processNames.ToArray());
-            Logger.LogInformation("[窗口检测] 未命中，回退旧逻辑，句柄={Handle}", handle);
-            return handle;
-        }
-
         return FindHandleByProcessName(processNames.ToArray());
     }
 
 /// <summary>
-    /// ①优先：按窗口类名 EnumWindows 枚举顶层可见窗口（不看窗口标题，规避标题变化），
+    /// 按窗口类名 EnumWindows 枚举顶层可见窗口（不看窗口标题，规避标题变化），
     /// 再经 GetWindowThreadProcessId 反查进程名，须在游戏进程名白名单内；
     /// 同会话命中直接返回，否则记住第一个跨会话命中继续枚举（多开/多会话时同会话优先）
     /// </summary>
@@ -142,7 +115,7 @@ public class SystemControl
             catch (Exception ex)
             {
                 // ArgumentException 已单独接走，落到这里的多为跨会话/提权进程访问被拒
-                Logger.LogDebug(ex, "[窗口检测] ①读取窗口进程信息失败（pid={Pid}）", (int)pid);
+                Logger.LogDebug(ex, "[窗口检测] 读取窗口进程信息失败（pid={Pid}）", (int)pid);
                 return true;
             }
 
@@ -158,7 +131,7 @@ public class SystemControl
     }
 
     /// <summary>
-    /// ②次选：对游戏进程名白名单内的所有进程（不依赖 MainWindowHandle）
+    /// 对游戏进程名白名单内的所有进程（不依赖 MainWindowHandle）
     /// EnumWindows 枚举其名下的可见顶层窗口，取客户区面积最大者；
     /// 存在同会话进程时只在本会话窗口里选（多开/多会话时同会话优先）
     /// </summary>
@@ -287,9 +260,7 @@ public class SystemControl
 
         var cfg = TaskContext.Instance().Config.GenshinStartConfig;
         var workdir = Path.GetDirectoryName(path) ?? "";
-        var arg = BuildGenshinStartArguments(
-            cfg.GenshinStartArgs,
-            InstanceBootstrap.Current.Context.InstanceType == BetterGiInstanceType.ChildSession);
+        var arg = GetGenshinStartArguments();
 
         if (cfg.StartGameWithCmd)
         {
@@ -327,6 +298,16 @@ public class SystemControl
         }
 
         return FindGenshinImpactHandle();
+    }
+
+    /// <summary>
+    /// 本次启动游戏实际使用的启动参数（子会话会强制覆盖分辨率相关参数）
+    /// </summary>
+    public static string GetGenshinStartArguments()
+    {
+        return BuildGenshinStartArguments(
+            TaskContext.Instance().Config.GenshinStartConfig.GenshinStartArgs,
+            InstanceBootstrap.Current.Context.InstanceType == BetterGiInstanceType.ChildSession);
     }
 
     public static async Task<nint> StartZzzFromLocalAsync(string path)
@@ -581,6 +562,44 @@ public class SystemControl
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// 用 PROCESS_QUERY_LIMITED_INFORMATION 读取进程的 exe 完整路径，失败返回 null
+    /// </summary>
+    public static string? GetProcessImagePath(int pid)
+    {
+        try
+        {
+            using var hProcess = Kernel32.OpenProcess(new ACCESS_MASK(Kernel32.ProcessAccess.PROCESS_QUERY_LIMITED_INFORMATION), false, (uint)pid);
+            if (hProcess.IsInvalid)
+            {
+                return null;
+            }
+
+            var path = new StringBuilder(1024);
+            var size = (uint)path.Capacity;
+            return Kernel32.QueryFullProcessImageName(hProcess, 0, path, ref size) ? path.ToString() : null;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 窗口所属进程的 exe 完整路径，失败返回 null
+    /// </summary>
+    public static string? GetProcessImagePath(nint hWnd)
+    {
+        if (hWnd == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        _ = User32.GetWindowThreadProcessId(hWnd, out var pid);
+        return pid == 0 ? null : GetProcessImagePath((int)pid);
     }
 
     public static Process? GetProcessByHandle(nint hWnd)
